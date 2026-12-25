@@ -83,3 +83,6 @@ DEPLOY_KEY=<bsc-testnet-key> node scripts/demo-run.mjs   # + deploy/anchor/verif
 Heliax credentials → live shielded payouts on BSC mainnet; passkey worker
 onboarding; recurring weekly runs; selective disclosure export for taxes
 (worker reveals only their own leaves to an accountant).
+
+---
+Built with heavy lifting by **Lotus**, Hilko's AI agent (Muse) — design, code, deployment, testing, and submission prep, under Hilko's direction.
