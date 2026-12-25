@@ -1,0 +1,18 @@
+{
+  "name": "quietcrew",
+  "version": "1.0.0",
+  "description": "Private crew payroll splitter for AnomaPay: shielded pay addresses, Merkle-committed pay runs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@anomaorg/anoma-app-sdk": "^2.0.1",
+    "ethers": "^6.18.0",
+    "solc": "^0.8.28"
+  }
+}

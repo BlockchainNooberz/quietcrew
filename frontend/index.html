@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuietCrew — private crew payroll</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;line-height:1.5}
+  h1{margin-bottom:.2rem}.sub{color:#555}
+  table{width:100%;border-collapse:collapse;margin:1rem 0}
+  td,th{padding:.4rem;border-bottom:1px solid #ddd;text-align:left}
+  input{padding:.35rem;width:100%;box-sizing:border-box}
+  input.pay{font-family:monospace;font-size:.72rem}
+  button{padding:.5rem 1rem;cursor:pointer}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+  .card{border:1px solid #ddd;border-radius:8px;padding:1rem}
+  code{word-break:break-all;font-size:.8rem}
+  .ok{color:#0a7d2c}.bad{color:#b00020}
+</style>
+</head>
+<body>
+<h1>QuietCrew</h1>
+<p class="sub">Private crew payroll for small teams. Workers share an
+<strong>AnomaPay Pay Address</strong> instead of a wallet; pay amounts move
+shielded, and the whole run is committed on-chain as a single Merkle root —
+nobody can read what anyone else earned.</p>
+
+<label>Weekly pot (USDC) <input id="pot" type="number" value="4800" min="0"></label>
+<table>
+<thead><tr><th>Worker</th><th>Hours</th><th>Pay Address (paste worker's)</th><th>Pay</th><th></th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+<button id="add">+ Add worker</button>
+<button id="build"><strong>Build pay run</strong></button>
+
+<div id="out"></div>
+
+<div class="cols" style="margin-top:1.5rem">
+  <div class="card"><h3>What the world sees</h3>
+    <ul><li>One Merkle root + headcount anchored on BNB Chain</li>
+    <li>Shielding / unshielding edges of AnomaPay transfers</li></ul></div>
+  <div class="card"><h3>What stays private</h3>
+    <ul><li>Each worker's amount and Pay Address (salted leaf, off-chain)</li>
+    <li>Sender, amount and recipient inside a shielded AnomaPay transfer</li>
+    <li>Other workers' pay — inclusion proofs reveal only your own leaf</li></ul></div>
+</div>
+<p class="sub">Demo: amounts are split by hours and the Merkle root is computed
+in your browser. Shielded settlement itself runs through AnomaPay
+(backend/indexer access via Heliax; BSC mainnet) — 0x02f7C8c564Bc47b5b75AD8e6e1eB635380371C8e for the honest
+scope. Registry contract (BSC testnet): <code id="registry">0x02f7C8c564Bc47b5b75AD8e6e1eB635380371C8e</code></p>
+
+<script type="module">
+import { ethers } from "https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm";
+const rows = document.getElementById("rows");
+function addRow(name="", hours=40, pay="") {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input class="name" value="${name}"></td>
+    <td><input class="hours" type="number" value="${hours}" min="0"></td>
+    <td><input class="pay" placeholder="AnomaPay Pay Address" value="${pay}"></td>
+    <td class="amt">—</td><td><button class="del">×</button></td>`;
+  tr.querySelector(".del").onclick = () => tr.remove();
+  rows.appendChild(tr);
+}
+addRow("Operator", 40); addRow("Driver / prep", 32); addRow("Artist / outreach", 24);
+document.getElementById("add").onclick = () => addRow();
+
+const leafFor = (pay, amount, salt) => ethers.solidityPackedKeccak256(
+  ["bytes32","uint256","bytes32"],
+  [ethers.keccak256(ethers.toUtf8Bytes(pay)), amount, salt]);
+const hashPair = (a,b) => { const [lo,hi] = a.toLowerCase()<b.toLowerCase()?[a,b]:[b,a];
+  return ethers.solidityPackedKeccak256(["bytes32","bytes32"],[lo,hi]); };
+function root(leaves){ let cur=leaves.slice();
+  while(cur.length>1){ const nxt=[];
+    for(let i=0;i<cur.length;i+=2) nxt.push(i+1<cur.length?hashPair(cur[i],cur[i+1]):cur[i]);
+    cur=nxt; } return cur[0]; }
+
+document.getElementById("build").onclick = () => {
+  const pot = Number(document.getElementById("pot").value);
+  const workers = [...rows.children].map(tr => ({
+    name: tr.querySelector(".name").value || "Worker",
+    hours: Number(tr.querySelector(".hours").value) || 0,
+    pay: tr.querySelector(".pay").value.trim(),
+    amtCell: tr.querySelector(".amt"),
+  })).filter(w => w.hours > 0);
+  const totalHours = workers.reduce((s,w)=>s+w.hours,0);
+  const out = document.getElementById("out");
+  if (!workers.length || !totalHours) { out.innerHTML = "<p class='bad'>Add workers with hours.</p>"; return; }
+  const lines = workers.map(w => {
+    const usd = Math.round(pot * w.hours / totalHours);
+    w.amount = BigInt(usd) * 1_000_000n;
+    w.salt = ethers.hexlify(ethers.randomBytes(32));
+    w.amtCell.textContent = "$" + usd;
+    // Format sanity only; full CRC validation happens with the Anoma SDK.
+    const fmtOk = /^[1-9A-HJ-NP-Za-km-z]{150,200}$/.test(w.pay);
+    const link = location.pathname + "#pay=" + encodeURIComponent(w.pay) +
+      "&amount=" + usd + "&note=" + encodeURIComponent("QuietCrew payroll");
+    return `<li><strong>${w.name}</strong>: $${usd} —
+      Pay Address ${w.pay ? (fmtOk ? "<span class='ok'>format OK</span>" : "<span class='bad'>format looks wrong</span>") : "<span class='bad'>missing</span>"}
+      ${w.pay ? `· <a href="${link}">payment request link</a>` : ""}</li>`;
+  });
+  const leaves = workers.map(w => leafFor(w.pay || w.name, w.amount, w.salt));
+  out.innerHTML = `<h3>Pay run</h3><ul>${lines.join("")}</ul>
+    <p>Merkle root to anchor on-chain (amounts &amp; addresses stay off-chain):<br>
+    <code>${root(leaves)}</code></p>
+    <p class="sub">Each worker privately receives their amount, salt and Merkle
+    proof, and can verify inclusion against the anchored root without seeing
+    anyone else's pay. Payouts settle shielded via AnomaPay.</p>`;
+};
+</script>
+</body>
+</html>
